@@ -85,6 +85,13 @@ button {
   color: white;
 }
 
+.cancel-btn {
+  background: #e2e8f0;
+  color: #1e293b;
+  margin-top: 26px;
+  white-space: nowrap;
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -113,6 +120,12 @@ button:disabled {
   grid-template-columns: 1fr 1fr auto;
   gap: 12px;
   align-items: start;
+}
+
+.form-buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .form-group {
@@ -221,11 +234,42 @@ tbody tr:last-child td {
   border-bottom: none;
 }
 
-.col-id { width: 9%; }
-.col-item { width: 25%; }
-.col-borrower { width: 21%; }
-.col-status { width: 18%; }
-.col-created { width: 27%; }
+.col-id { width: 8%; }
+.col-item { width: 20%; }
+.col-borrower { width: 17%; }
+.col-status { width: 13%; }
+.col-created { width: 19%; }
+.col-actions { width: 23%; }
+
+.action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.action-btn {
+  padding: 5px 9px;
+  font-size: 0.75rem;
+  border-radius: 6px;
+}
+
+.btn-edit {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.btn-return {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid #a7f3d0;
+}
+
+.btn-delete {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border: 1px solid #fecaca;
+}
 
 .status-badge {
   display: inline-block;
@@ -252,9 +296,17 @@ tbody tr:last-child td {
     grid-template-columns: 1fr;
   }
 
-  .submit-btn {
-    width: 100%;
+  .form-buttons {
+    flex-wrap: wrap;
+  }
+
+  .submit-btn,
+  .cancel-btn {
     margin-top: 4px;
+  }
+
+  .submit-btn {
+    flex: 1;
   }
 
   table {
@@ -265,11 +317,12 @@ tbody tr:last-child td {
     padding: 9px 6px;
   }
 
-  .col-id { width: 9%; }
-  .col-item { width: 24%; }
-  .col-borrower { width: 21%; }
-  .col-status { width: 18%; }
-  .col-created { width: 28%; }
+  .col-id { width: 8%; }
+  .col-item { width: 18%; }
+  .col-borrower { width: 16%; }
+  .col-status { width: 14%; }
+  .col-created { width: 18%; }
+  .col-actions { width: 26%; }
 }
 </style>
 </head>
@@ -303,7 +356,7 @@ tbody tr:last-child td {
 
 <section class="form-card">
 
-  <h2>เพิ่มรายการยืมใหม่</h2>
+  <h2 id="formTitle">เพิ่มรายการยืมใหม่</h2>
 
   <form id="borrowForm" novalidate>
 
@@ -345,12 +398,23 @@ tbody tr:last-child td {
 
       </div>
 
-      <button
-        type="submit"
-        class="submit-btn"
-        id="submitBtn">
-        บันทึกรายการ
-      </button>
+      <div class="form-buttons">
+        <button
+          type="submit"
+          class="submit-btn"
+          id="submitBtn">
+          บันทึกรายการ
+        </button>
+
+        <button
+          type="button"
+          class="cancel-btn"
+          id="cancelEditBtn"
+          onclick="cancelEdit()"
+          style="display: none;">
+          ยกเลิก
+        </button>
+      </div>
 
     </div>
 
@@ -377,13 +441,14 @@ tbody tr:last-child td {
         <th class="col-borrower">ผู้ยืม</th>
         <th class="col-status">สถานะ</th>
         <th class="col-created">วันที่ยืม</th>
+        <th class="col-actions">จัดการ</th>
       </tr>
     </thead>
 
     <tbody id="borrowTable">
 
       <tr>
-        <td colspan="5" class="empty-state">
+        <td colspan="6" class="empty-state">
           กำลังโหลดข้อมูล...
         </td>
       </tr>
@@ -410,6 +475,8 @@ const SUPABASE_KEY =
 
 const TABLE_URL =
 SUPABASE_URL + "/rest/v1/borrow";
+
+let editingId = null;
 
 
 // =====================================
@@ -469,7 +536,7 @@ async function loadBorrowData() {
 
   table.innerHTML = `
     <tr>
-      <td colspan="5" class="empty-state">
+      <td colspan="6" class="empty-state">
         กำลังโหลดข้อมูล...
       </td>
     </tr>
@@ -513,7 +580,7 @@ async function loadBorrowData() {
 
     table.innerHTML = `
       <tr>
-        <td colspan="5" class="empty-state">
+        <td colspan="6" class="empty-state">
           ไม่สามารถโหลดข้อมูลได้
         </td>
       </tr>
@@ -547,7 +614,7 @@ function renderTable(data) {
 
     table.innerHTML = `
       <tr>
-        <td colspan="5" class="empty-state">
+        <td colspan="6" class="empty-state">
           ยังไม่มีรายการยืมของ
         </td>
       </tr>
@@ -590,15 +657,221 @@ function renderTable(data) {
       ? new Date(row.created_at).toLocaleString("th-TH")
       : "-";
 
+    const actionsCell = document.createElement("td");
+    const actionGroup = document.createElement("div");
+    actionGroup.className = "action-group";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "action-btn btn-edit";
+    editBtn.textContent = "แก้ไข";
+    editBtn.onclick = () => startEditRow(row);
+
+    const returnBtn = document.createElement("button");
+    returnBtn.type = "button";
+    returnBtn.className = "action-btn btn-return";
+    returnBtn.textContent = "คืนแล้ว";
+    if (row.status === "คืนแล้ว") {
+      returnBtn.disabled = true;
+    }
+    returnBtn.onclick = () => markAsReturned(row);
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "action-btn btn-delete";
+    deleteBtn.textContent = "ลบ";
+    deleteBtn.onclick = () => deleteRow(row);
+
+    actionGroup.appendChild(editBtn);
+    actionGroup.appendChild(returnBtn);
+    actionGroup.appendChild(deleteBtn);
+    actionsCell.appendChild(actionGroup);
+
     tr.appendChild(id);
     tr.appendChild(item);
     tr.appendChild(borrower);
     tr.appendChild(statusCell);
     tr.appendChild(created);
+    tr.appendChild(actionsCell);
 
     table.appendChild(tr);
 
   });
+
+}
+
+
+// =====================================
+// เริ่มแก้ไขรายการ (เปิดฟอร์มพร้อมค่าเดิม)
+// =====================================
+
+function startEditRow(row) {
+
+  editingId = row.id;
+
+  document.getElementById("formTitle").textContent =
+    "แก้ไขรายการยืม (ID: " + row.id + ")";
+
+  document.getElementById("itemInput").value = row.item ?? "";
+  document.getElementById("borrowerInput").value = row.borrower ?? "";
+
+  document.getElementById("itemError").textContent = "";
+  document.getElementById("borrowerError").textContent = "";
+  document.getElementById("itemInput").classList.remove("input-error");
+  document.getElementById("borrowerInput").classList.remove("input-error");
+
+  document.getElementById("submitBtn").textContent = "บันทึกการแก้ไข";
+  document.getElementById("cancelEditBtn").style.display = "inline-block";
+
+  document.getElementById("formFeedback").className = "form-feedback";
+  document.getElementById("formFeedback").textContent = "";
+
+  document.querySelector(".form-card").scrollIntoView({ behavior: "smooth" });
+  document.getElementById("itemInput").focus();
+
+}
+
+
+// =====================================
+// ยกเลิกโหมดแก้ไข
+// =====================================
+
+function cancelEdit() {
+
+  editingId = null;
+
+  document.getElementById("formTitle").textContent = "เพิ่มรายการยืมใหม่";
+  document.getElementById("borrowForm").reset();
+  document.getElementById("submitBtn").textContent = "บันทึกรายการ";
+  document.getElementById("cancelEditBtn").style.display = "none";
+
+}
+
+
+// =====================================
+// เปลี่ยนสถานะเป็น "คืนแล้ว"
+// =====================================
+
+async function markAsReturned(row) {
+
+  hideError();
+
+  const feedback = document.getElementById("formFeedback");
+  feedback.className = "form-feedback";
+  feedback.textContent = "";
+
+  try {
+
+    const response = await fetch(
+      TABLE_URL + "?id=eq." + encodeURIComponent(row.id),
+      {
+        method: "PATCH",
+        headers: {
+          ...getHeaders(),
+          "Prefer": "return=representation"
+        },
+        body: JSON.stringify({
+          status: "คืนแล้ว"
+        })
+      }
+    );
+
+    if (!response.ok) {
+
+      const error = await response.json();
+
+      throw new Error(
+        error.message || "ไม่สามารถอัปเดตสถานะเป็นคืนแล้วได้"
+      );
+
+    }
+
+    feedback.textContent =
+      "อัปเดตสถานะเป็น \"คืนแล้ว\" เรียบร้อยแล้ว";
+
+    feedback.className =
+      "form-feedback visible success";
+
+    await loadBorrowData();
+
+  }
+
+  catch (error) {
+
+    feedback.textContent =
+      "อัปเดตสถานะไม่สำเร็จ: " + error.message;
+
+    feedback.className =
+      "form-feedback visible error";
+
+  }
+
+}
+
+
+// =====================================
+// ลบรายการ (ถามยืนยันก่อนลบ)
+// =====================================
+
+async function deleteRow(row) {
+
+  const confirmed = confirm(
+    "ยืนยันการลบรายการ \"" + (row.item ?? "-") + "\" (ผู้ยืม: " + (row.borrower ?? "-") + ")?"
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  hideError();
+
+  const feedback = document.getElementById("formFeedback");
+  feedback.className = "form-feedback";
+  feedback.textContent = "";
+
+  try {
+
+    const response = await fetch(
+      TABLE_URL + "?id=eq." + encodeURIComponent(row.id),
+      {
+        method: "DELETE",
+        headers: getHeaders()
+      }
+    );
+
+    if (!response.ok) {
+
+      const error = await response.json();
+
+      throw new Error(
+        error.message || "ไม่สามารถลบข้อมูลได้"
+      );
+
+    }
+
+    if (editingId === row.id) {
+      cancelEdit();
+    }
+
+    feedback.textContent =
+      "ลบรายการเรียบร้อยแล้ว";
+
+    feedback.className =
+      "form-feedback visible success";
+
+    await loadBorrowData();
+
+  }
+
+  catch (error) {
+
+    feedback.textContent =
+      "ลบไม่สำเร็จ: " + error.message;
+
+    feedback.className =
+      "form-feedback visible error";
+
+  }
 
 }
 
@@ -647,7 +920,7 @@ function validateForm() {
 
 
 // =====================================
-// บันทึกรายการใหม่
+// บันทึกรายการใหม่ หรือ บันทึกการแก้ไข
 // =====================================
 
 document.getElementById("borrowForm")
@@ -669,8 +942,10 @@ document.getElementById("borrowForm")
 
     const feedback = document.getElementById("formFeedback");
 
+    const isEditing = editingId !== null;
+
     submitBtn.disabled = true;
-    submitBtn.textContent = "กำลังบันทึก...";
+    submitBtn.textContent = isEditing ? "กำลังบันทึกการแก้ไข..." : "กำลังบันทึก...";
 
     feedback.className = "form-feedback";
     feedback.textContent = "";
@@ -679,22 +954,26 @@ document.getElementById("borrowForm")
 
     try {
 
-      const response = await fetch(TABLE_URL, {
+      const url = isEditing
+        ? TABLE_URL + "?id=eq." + encodeURIComponent(editingId)
+        : TABLE_URL;
 
-        method: "POST",
+      const method = isEditing ? "PATCH" : "POST";
+
+      const payload = isEditing
+        ? { item: item, borrower: borrower }
+        : { item: item, borrower: borrower, status: "ยืมอยู่" };
+
+      const response = await fetch(url, {
+
+        method: method,
 
         headers: {
           ...getHeaders(),
           "Prefer": "return=representation"
         },
 
-        body: JSON.stringify({
-
-          item: item,
-          borrower: borrower,
-          status: "ยืมอยู่"
-
-        })
+        body: JSON.stringify(payload)
 
       });
 
@@ -703,22 +982,23 @@ document.getElementById("borrowForm")
         const error = await response.json();
 
         throw new Error(
-          error.message || "ไม่สามารถบันทึกข้อมูลได้"
+          error.message || (isEditing ? "ไม่สามารถบันทึกการแก้ไขได้" : "ไม่สามารถบันทึกข้อมูลได้")
         );
 
       }
 
       const result = await response.json();
 
-      feedback.textContent =
-        "บันทึกรายการสำเร็จ! เพิ่มข้อมูลแล้ว";
+      feedback.textContent = isEditing
+        ? "แก้ไขรายการสำเร็จ!"
+        : "บันทึกรายการสำเร็จ! เพิ่มข้อมูลแล้ว";
 
       feedback.className =
         "form-feedback visible success";
 
-      // ล้างฟอร์ม
+      // ล้างฟอร์ม / ออกจากโหมดแก้ไข
 
-      document.getElementById("borrowForm").reset();
+      cancelEdit();
 
       // โหลดข้อมูลใหม่
 
@@ -729,7 +1009,7 @@ document.getElementById("borrowForm")
     catch (error) {
 
       feedback.textContent =
-        "บันทึกไม่สำเร็จ: " + error.message;
+        (isEditing ? "แก้ไขไม่สำเร็จ: " : "บันทึกไม่สำเร็จ: ") + error.message;
 
       feedback.className =
         "form-feedback visible error";
@@ -739,7 +1019,7 @@ document.getElementById("borrowForm")
     finally {
 
       submitBtn.disabled = false;
-      submitBtn.textContent = "บันทึกรายการ";
+      submitBtn.textContent = editingId !== null ? "บันทึกการแก้ไข" : "บันทึกรายการ";
 
     }
 
